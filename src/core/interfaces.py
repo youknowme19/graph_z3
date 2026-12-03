@@ -1141,6 +1141,10 @@ class AnalysisBackendProvider:
         depth_penalty_lambda: float = 0.02,
         timeout_seconds: Optional[float] = None,
         allow_isolated_func_fallback: bool = False,
+        enable_fuzz: bool = False,
+        fuzz_budget_seconds: float = 0.45,
+        fuzz_dir: Optional[str] = None,
+        seed_inputs: Optional[List[bytes]] = None,
         **kwargs,
     ):
         self.binary_path = binary_path
@@ -1148,6 +1152,11 @@ class AnalysisBackendProvider:
         self.symbolic_size = symbolic_input_size
         self._target_func_addr = target_func_addr
         self.allow_isolated_func_fallback = bool(allow_isolated_func_fallback)
+        self.enable_fuzz = bool(enable_fuzz)
+        self.fuzz_budget_seconds = float(fuzz_budget_seconds)
+        self.fuzz_dir = fuzz_dir
+        self.seed_inputs: List[bytes] = [bytes(s) for s in (seed_inputs or []) if s]
+        self.fuzz_result: Any = None
         self.original_filename = original_filename or binary_path.split('/')[-1]
         self.gnn_vulnerable_functions = gnn_vulnerable_functions or {}
         self.gnn_node_scores: Dict[int, float] = {
@@ -1177,6 +1186,7 @@ class AnalysisBackendProvider:
             "vulnerable_states_found": 0,
             "solver_status_counts": {"SAT": 0, "UNSAT": 0, "UNKNOWN": 0, "TIMEOUT": 0, "ERROR": 0},
             "verified_exploits_count": 0,
+            "hybrid_fuzzer": {},
         }
         self.solver_events: List[Dict[str, Any]] = []
 
@@ -1467,6 +1477,54 @@ class AnalysisBackendProvider:
                 })
                 return st_obj, par_state, d, hist
             return dfs_stack.pop()
+
+        if (self.enable_fuzz or self.fuzz_dir or self.seed_inputs) and self._target_func_addr is None:
+            from core.hybrid_fuzzer import run_hybrid_fuzz, HybridFuzzResult
+            if self.enable_fuzz or self.fuzz_dir:
+                eff_budget = self.fuzz_budget_seconds
+                if self.timeout_seconds is not None:
+                    eff_budget = min(eff_budget, max(0.15, self.timeout_seconds * 0.25))
+                self.fuzz_result = run_hybrid_fuzz(
+                    self.binary_path,
+                    verify_fn=verify_live_crash,
+                    fuzz_dir=self.fuzz_dir,
+                    budget_seconds=eff_budget,
+                )
+            else:
+                self.fuzz_result = HybridFuzzResult(
+                    backend="caller_seeds",
+                    interesting_seeds=list(self.seed_inputs),
+                    queue_seeds_loaded=len(self.seed_inputs),
+                )
+            self.scheduler_telemetry["hybrid_fuzzer"] = self.fuzz_result.to_telemetry()
+            tel = self.scheduler_telemetry["hybrid_fuzzer"]
+            self._emit(
+                "FUZZ",
+                f"Hybrid fuzzer ({tel['backend']}): {tel['execs']} execs "
+                f"({tel['exec_per_sec']:.0f}/s), {tel['queue_seeds_loaded']} queue seed(s), "
+                f"{tel['crashes_verified']} verified crash(es).",
+            )
+            # Push up to 3 prefix-seeded concolic states alongside unconstrained entry_state
+            stdin_sym = self.symbolic_variables.get("stdin_input")
+            all_seeds = list(self.seed_inputs) + list(self.fuzz_result.interesting_seeds)
+            seeded_prefixes: Set[bytes] = set()
+            if stdin_sym is not None and self.max_steps > 4:
+                max_sym_bytes = max(1, stdin_sym.size() // 8)
+                for raw_seed in all_seeds:
+                    prefix = bytes(raw_seed[:min(4, len(raw_seed), max_sym_bytes)])
+                    if not prefix or prefix in seeded_prefixes:
+                        continue
+                    try:
+                        s_seed = self.engine.state.copy()
+                        for bi, bval in enumerate(prefix):
+                            s_seed.solver.add(stdin_sym.get_byte(bi) == bval)
+                        if s_seed.solver.satisfiable():
+                            seeded_prefixes.add(prefix)
+                            _push_frontier(s_seed, None, 0, (s_seed.addr,))
+                            if len(seeded_prefixes) >= 3:
+                                break
+                    except Exception:
+                        continue
 
         _push_frontier(self.engine.state, None, 0, (self.engine.state.addr,))
         loop_pre_states = {}
@@ -2613,6 +2671,92 @@ class AnalysisBackendProvider:
                     raise
                 except Exception:
                     pass
+
+        if getattr(self, "fuzz_result", None) and self.fuzz_result.crashes:
+            crash_family = {"STACK_OVERFLOW", "OOB_WRITE", "DOUBLE_FREE", "USE_AFTER_FREE", "NULL_DEREF"}
+            for fc in self.fuzz_result.crashes:
+                v_meta = fc.get("verification", {})
+                vt = fc.get("vuln_type", "STACK_OVERFLOW")
+                matched = False
+                for rep in reports:
+                    if rep.get("vuln_type") == vt or (vt in crash_family and rep.get("vuln_type") in crash_family and rep.get("input_channel") == fc.get("channel")):
+                        rep["fuzz_confirmed"] = True
+                        rep["fuzz_backend"] = self.fuzz_result.backend
+                        rep["fuzz_execs"] = self.fuzz_result.execs
+                        if not rep.get("exploit_verified") and v_meta.get("expected_vuln_crash"):
+                            rep["crash_verification"] = v_meta
+                            rep["expected_vuln_crash"] = True
+                            rep["exploit_verified"] = True
+                        matched = True
+                        break
+                if not matched and (v_meta.get("expected_vuln_crash") or v_meta.get("crashed")):
+                    payload_bytes = bytes(fc.get("payload", b""))
+                    dec_list = list(payload_bytes)
+                    sig = fc.get("signal", "SIGSEGV")
+                    reproduce_cmd = (
+                        f'python3 -c "import sys; sys.stdout.buffer.write(bytes({dec_list}))"'
+                        f" | ./{self.original_filename}"
+                    ) if dec_list else ""
+                    fuzz_rep: Dict[str, Any] = {
+                        "trace_index": -1,
+                        "address": "native_crash",
+                        "function_name": "native_fuzz_target",
+                        "vuln_type": vt,
+                        "vuln_severity": "CRITICAL",
+                        "vuln_details": (
+                            f"Hybrid fuzzer ({fc.get('seed_source', 'native')}) triggered {sig} "
+                            f"with {len(payload_bytes)}B concrete input."
+                        ),
+                        "solver_status": "CONCRETE_FUZZ",
+                        "solver_time_ms": round(self.fuzz_result.elapsed_ms, 2),
+                        "input_channel": fc.get("channel", "stdin"),
+                        "witness_sha256": v_meta.get("witness_sha256"),
+                        "exploit_vars": [{
+                            "name": "stdin_input",
+                            "channel": fc.get("channel", "stdin"),
+                            "hex": payload_bytes[:64].hex(),
+                            "ascii": "".join(chr(b) if 32 <= b < 127 else "." for b in payload_bytes[:64]),
+                            "raw": dec_list,
+                            "constrained_bytes": list(range(len(dec_list))),
+                            "unconstrained_bytes": [],
+                            "size": len(dec_list),
+                        }],
+                        "crash_integers": dec_list,
+                        "crash_length": len(dec_list),
+                        "reproduce_cmd": reproduce_cmd,
+                        "crash_verification": v_meta,
+                        "taint_reached_sink": True,
+                        "sat_witness_generated": False,
+                        "injected_command_executed": bool(v_meta.get("injected_command_executed")),
+                        "target_process_terminated": bool(v_meta.get("crashed")),
+                        "expected_vuln_crash": bool(v_meta.get("expected_vuln_crash")),
+                        "command_injection_verification": {},
+                        "exploit_verified": bool(v_meta.get("expected_vuln_crash")),
+                        "fuzz_confirmed": True,
+                        "fuzz_backend": self.fuzz_result.backend,
+                        "fuzz_execs": self.fuzz_result.execs,
+                        "confidence": "CRITICAL",
+                        "root_cause": f"Concrete fuzzer input provoked a reproducible {sig} native termination.",
+                        "impact": "Memory corruption / crash verified directly on host execution.",
+                        "remediation": "Validate input bounds prior to copy/format sinks.",
+                        "disasm_hash": "",
+                        "witness_model": {},
+                        "registers": {},
+                        "call_stack": [],
+                        "reasoning_trace": [],
+                        "relevant_objects": [],
+                        "smt_constraints": [],
+                        "exploit_primitive": {},
+                    }
+                    try:
+                        _allow_llm = not (
+                            self.timeout_seconds is not None
+                            and (time.perf_counter() - t_scan_start) > max(1.0, self.timeout_seconds - 2.0)
+                        )
+                        fuzz_rep["fix_advice"] = self._fix_advisor.suggest(fuzz_rep, allow_llm=_allow_llm)
+                    except Exception:
+                        fuzz_rep["fix_advice"] = {"summary": fuzz_rep["remediation"], "source": "rule-based"}
+                    reports.append(fuzz_rep)
 
         status_counts = {"SAT": 0, "UNSAT": 0, "UNKNOWN": 0, "TIMEOUT": 0, "ERROR": 0}
         verified_count = 0

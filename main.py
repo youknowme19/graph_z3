@@ -14,19 +14,42 @@ if src_dir not in sys.path:
 _DEBUG_MODE = os.environ.get("NSF_DEBUG", "0").strip() == "1"
 _PORT       = int(os.environ.get("NSF_PORT", "8050"))
 
-def cli_scan(binary_path: str, output_json: str = None, output_sarif: str = None, max_steps: int = 300) -> int:
-    """Headless scan mode — runs symbolic analysis and exports reports."""
+def cli_scan(
+    binary_path: str,
+    output_json: str = None,
+    output_sarif: str = None,
+    max_steps: int = 300,
+    enable_fuzz: bool = True,
+    fuzz_budget: float = 0.45,
+    fuzz_dir: str = None,
+) -> int:
+    """Headless scan mode — runs hybrid fuzzing + symbolic analysis and exports reports."""
     print("========================================")
     print("Neuro-Symbolic Fuzzer — Headless Scan")
     print("========================================")
     print(f"Target Binary: {binary_path}")
     print(f"Max depth steps: {max_steps}")
-    print("Analyzing binary with angr...")
+    print(f"Hybrid pre-fuzz: {'Enabled' if enable_fuzz else 'Disabled'} (budget={fuzz_budget}s)")
+    print("Analyzing binary with hybrid fuzzer + angr...")
 
     try:
         from core.interfaces import AnalysisBackendProvider
-        backend = AnalysisBackendProvider(binary_path, max_steps=max_steps)
+        backend = AnalysisBackendProvider(
+            binary_path,
+            max_steps=max_steps,
+            enable_fuzz=enable_fuzz,
+            fuzz_budget_seconds=fuzz_budget,
+            fuzz_dir=fuzz_dir,
+        )
         vulns = backend.scan_vulnerabilities()
+        fuzz_tel = backend.scheduler_telemetry.get("hybrid_fuzzer") or {}
+        if fuzz_tel:
+            print(
+                f"[*] Hybrid Fuzzer [{fuzz_tel.get('backend')}]: {fuzz_tel.get('execs', 0)} execs "
+                f"({fuzz_tel.get('exec_per_sec', 0):.0f}/s), "
+                f"{fuzz_tel.get('crashes_verified', 0)} verified crash(es), "
+                f"{fuzz_tel.get('queue_seeds_loaded', 0)} queue seed(s)."
+            )
     except Exception as e:
         print(f"[-] Analysis engine error: {e}", file=sys.stderr)
         return 2
@@ -71,6 +94,9 @@ def cli_main():
     parser.add_argument("--output-json", type=str, help="Path to save JSON report file")
     parser.add_argument("--output-sarif", type=str, help="Path to save SARIF report file")
     parser.add_argument("--max-steps", type=int, default=300, help="Maximum execution trace depth (default: 300)")
+    parser.add_argument("--no-fuzz", action="store_true", help="Disable hybrid concrete pre-fuzzing")
+    parser.add_argument("--fuzz-budget", type=float, default=0.45, help="Hybrid pre-fuzz time budget in seconds (default: 0.45)")
+    parser.add_argument("--fuzz-dir", type=str, default=None, help="Path to AFL++/LibAFL output directory (queue/ + crashes/)")
     parser.add_argument("--port", type=int, default=_PORT, help=f"Server port (default: {_PORT})")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Server host (default: 127.0.0.1)")
     parser.add_argument("--dash", action="store_true", help="Launch legacy Dash UI instead of React Web UI")
@@ -97,7 +123,10 @@ def cli_main():
             binary_path=args.scan,
             output_json=args.output_json,
             output_sarif=args.output_sarif,
-            max_steps=args.max_steps
+            max_steps=args.max_steps,
+            enable_fuzz=not args.no_fuzz,
+            fuzz_budget=args.fuzz_budget,
+            fuzz_dir=args.fuzz_dir,
         ))
 
     port = args.port

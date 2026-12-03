@@ -79,7 +79,17 @@ def nx_to_json_graph(nx_g) -> Dict[str, List[Dict[str, Any]]]:
     return {"nodes": nodes, "edges": edges}
 
 
-def background_analysis_task(analysis_id: str, binary_path: str, filename: str, max_steps: int = 300, symbolic_size: int = 32, enable_gnn: bool = True):
+def background_analysis_task(
+    analysis_id: str,
+    binary_path: str,
+    filename: str,
+    max_steps: int = 300,
+    symbolic_size: int = 32,
+    enable_gnn: bool = True,
+    enable_fuzz: bool = True,
+    fuzz_budget_seconds: float = 0.45,
+    fuzz_dir: Optional[str] = None,
+):
     job = ANALYSIS_JOBS[analysis_id]
     job["status"] = "running"
     job["start_time"] = time.time()
@@ -94,7 +104,7 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
 
     try:
         log("INIT", f"Starting Neuro-Symbolic Analysis on binary: {filename}")
-        log("CONFIG", f"Parameters: max_steps={max_steps}, sym_size={symbolic_size}B, GNN={'Enabled' if enable_gnn else 'Disabled'}")
+        log("CONFIG", f"Parameters: max_steps={max_steps}, sym_size={symbolic_size}B, GNN={'Enabled' if enable_gnn else 'Disabled'}, HybridFuzz={'Enabled' if enable_fuzz else 'Disabled'}")
 
         # 1. Binary Loader
         loader = BinaryLoader(binary_path)
@@ -198,14 +208,22 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
             gnn_vulnerable_functions=func_vuln_map,
             gnn_node_scores=node_risk_map,
             timeout_seconds=15.0,
+            enable_fuzz=enable_fuzz,
+            fuzz_budget_seconds=fuzz_budget_seconds,
+            fuzz_dir=fuzz_dir,
             _shared_loader=loader,
         )
 
         # Wire solver events directly into logs
+        logged_ev_idx = len(backend.solver_events)
         for ev in backend.solver_events:
             log(ev.get("level", "INFO"), ev.get("msg", ""))
 
         raw_trace = backend.get_execution_trace()
+        for ev in backend.solver_events[logged_ev_idx:]:
+            if ev.get("level") in ("FUZZ", "LOOP_SUMMARIZE", "WARN", "ERROR"):
+                log(ev.get("level", "INFO"), ev.get("msg", ""))
+        logged_ev_idx = len(backend.solver_events)
         trace_data: List[Dict[str, Any]] = []
         sat_n = unsat_n = total_constraints = 0
 
@@ -249,6 +267,7 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
             "medium_count": sum(1 for v in vulns if v.get("vuln_severity") == "MEDIUM"),
             "low_count": sum(1 for v in vulns if v.get("vuln_severity") == "LOW"),
             "max_cvss": max([v.get("exploit_primitive", {}).get("cvss_base_score", 0.0) for v in vulns], default=0.0),
+            "hybrid_fuzzer": backend.scheduler_telemetry.get("hybrid_fuzzer", {}),
             "elapsed_seconds": round(time.time() - job["start_time"], 2)
         }
 
@@ -301,7 +320,7 @@ def create_api_app() -> Flask:
         return jsonify({
             "status": "online",
             "system": "Neuro-Symbolic Vulnerability Fuzzer (graph_z3)",
-            "engines": ["angr", "Z3 SMT Solver", "PyTorch VulnGNN", "Exploitability Engine"],
+            "engines": ["angr", "Z3 SMT Solver", "PyTorch VulnGNN", "Exploitability Engine", "Hybrid Fuzzer (AFL++/Seed Bridge)"],
             "version": "2.4.0"
         })
 
@@ -392,6 +411,10 @@ def create_api_app() -> Flask:
         with open(temp_path, "wb") as f:
             f.write(content)
         os.close(fd)
+        try:
+            os.chmod(temp_path, 0o700)
+        except OSError:
+            pass
 
         # Detect architecture magic
         arch_hint = "x86_64"
@@ -427,6 +450,9 @@ def create_api_app() -> Flask:
         max_steps = int(data.get("max_steps", 300))
         symbolic_size = int(data.get("symbolic_size", 32))
         enable_gnn = bool(data.get("enable_gnn", True))
+        enable_fuzz = bool(data.get("enable_fuzz", True))
+        fuzz_budget_seconds = float(data.get("fuzz_budget_seconds", 0.45))
+        fuzz_dir = data.get("fuzz_dir")
 
         temp_path = None
         filename = "binary_target"
@@ -464,7 +490,7 @@ def create_api_app() -> Flask:
 
         worker = threading.Thread(
             target=background_analysis_task,
-            args=(analysis_id, temp_path, filename, max_steps, symbolic_size, enable_gnn),
+            args=(analysis_id, temp_path, filename, max_steps, symbolic_size, enable_gnn, enable_fuzz, fuzz_budget_seconds, fuzz_dir),
             daemon=True
         )
         worker.start()
