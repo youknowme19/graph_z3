@@ -22,6 +22,8 @@ import signal
 from pathlib import Path
 from collections import defaultdict
 
+os.environ["NSF_OFFLINE_FIX"] = "1"
+
 import torch
 import numpy as np
 import networkx as nx
@@ -180,6 +182,7 @@ def run_condition(
             scheduler_mode=scheduler_mode,
             depth_penalty_lambda=0.02,
             timeout_seconds=rem_timeout,
+            allow_isolated_func_fallback=True,
             _shared_loader=loader,
         )
         vulns = backend.scan_vulnerabilities()

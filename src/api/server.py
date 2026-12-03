@@ -123,6 +123,7 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
 
         # 3. GNN Pre-Filter (if model exists and enabled)
         func_vuln_map = None
+        node_risk_map = None
         gnn_vuln_count = 0
         if enable_gnn:
             model_path = os.path.join(root_dir, "model.pt")
@@ -168,6 +169,7 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
                         with open(thresh_path) as thf:
                             threshold = float(json.load(thf).get("threshold", threshold))
                     bb_vuln_flags = vuln_probs > threshold
+                    node_risk_map = {int(nodes[i]): float(vuln_probs[i]) for i in range(len(nodes))}
 
                     func_vuln_map = {}
                     for idx, node_addr in enumerate(nodes):
@@ -193,7 +195,10 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
             max_steps=max_steps,
             symbolic_input_size=symbolic_size,
             original_filename=filename,
-            gnn_vulnerable_functions=func_vuln_map
+            gnn_vulnerable_functions=func_vuln_map,
+            gnn_node_scores=node_risk_map,
+            timeout_seconds=15.0,
+            _shared_loader=loader,
         )
 
         # Wire solver events directly into logs
@@ -204,10 +209,18 @@ def background_analysis_task(analysis_id: str, binary_path: str, filename: str, 
         trace_data: List[Dict[str, Any]] = []
         sat_n = unsat_n = total_constraints = 0
 
-        for state_obj in raw_trace:
+        for idx_st, state_obj in enumerate(raw_trace):
             d = asdict(state_obj)
-            smt_obj = backend.get_constraint_result(state_obj)
-            sd = asdict(smt_obj)
+            if idx_st == 0 or state_obj.is_vulnerable or state_obj.is_branch or state_obj.new_constraints_introduced:
+                smt_obj = backend.get_constraint_result(state_obj)
+                sd = asdict(smt_obj)
+            else:
+                sd = {
+                    "status": state_obj.solver_status or "SAT",
+                    "constraint_annotations": [],
+                    "symbolic_variables_list": [],
+                    "solver_time_ms": 0.0,
+                }
             d["smt_diagnostics"] = sd
             s = sd.get("status", "N/A")
             if s == "SAT": sat_n += 1
@@ -340,6 +353,24 @@ def create_api_app() -> Flask:
                 "severity": "HIGH",
                 "description": "Direct format string vulnerability allowing arbitrary memory read/write via %n / %p specifiers.",
                 "has_binary": True
+            },
+            {
+                "id": "secure_program",
+                "name": "Secure Bounded Copy (Control)",
+                "category": "Negative Control",
+                "arch": "x86_64 / ARM64",
+                "severity": "INFO",
+                "description": "Properly bounds-checked buffer copy demonstrating zero false positives.",
+                "has_binary": True
+            },
+            {
+                "id": "demo_multi_cwe",
+                "name": "Multi-CWE Demo (CWE-121 + CWE-134 + Safe)",
+                "category": "Multi-Function Benchmark",
+                "arch": "x86_64 / ARM64",
+                "severity": "CRITICAL",
+                "description": "3-function binary with Stack Overflow, Format String, and a safe bounds-checked function.",
+                "has_binary": True
             }
         ]
         return jsonify({"samples": samples})
@@ -410,13 +441,7 @@ def create_api_app() -> Flask:
                 temp_path = sample_bin_path
                 filename = f"{sample_id}.bin"
             else:
-                filename = f"sample_{sample_id}.bin"
-                fd, temp_path = tempfile.mkstemp(prefix=f"sample_{sample_id}_")
-                with open("/bin/ls" if os.path.exists("/bin/ls") else "/usr/bin/true", "rb") as src_f:
-                    content = src_f.read()
-                with open(temp_path, "wb") as dst_f:
-                    dst_f.write(content)
-                os.close(fd)
+                return jsonify({"error": f"Unknown sample_id: {sample_id}"}), 404
         else:
             return jsonify({"error": "Either file 'token' or 'sample_id' must be provided"}), 400
 

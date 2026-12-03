@@ -34,3 +34,26 @@ def test_ere_engine_counterfactuals():
     assert verdict.exploit_primitive == "ROP_CHAIN"
     assert len(verdict.counterfactuals) >= 2
     assert any("Canary" in c.mitigation_or_patch for c in verdict.counterfactuals)
+
+
+def test_ere_canary_blocks_blind_pc_control():
+    engine = ExploitabilityReasoningEngine({"pie": True, "nx": True, "canary": True})
+    state = AttackState(
+        vulnerability_type="STACK_OVERFLOW",
+        function_name="foo",
+        binary_offset="0x1000",
+        symbolic_variables=["stdin_input"],
+        path_constraints=[],
+        memory_model="STACK_FRAME",
+        registers={"pc": "0x100000500"},
+        call_stack=["main", "foo"],
+        symbolic_memory={},
+        sink="strcpy",
+        source="stdin",
+        cfg_path=["0x1000"],
+        solver_model=[{"var": "stdin", "hex": "41" * 40}],
+        witness_input=b"A" * 40,
+    )
+    verdict = engine.analyze_exploitability(state)
+    assert verdict.controllability.program_counter_bits == 0
+    assert verdict.exploit_primitive == "DOS_CRASH"

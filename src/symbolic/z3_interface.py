@@ -83,15 +83,16 @@ class Z3Interface:
             }
 
         try:
+            ctx = getattr(claripy.backends.z3, "_context", None) or z3.main_ctx()
             # 1. Initialize or clone solver (only reuse parent_solver when no extra_constraints are mutated)
             if parent_solver is not None and not extra_constraints:
                 try:
-                    solver = parent_solver.translate(z3.main_ctx())
+                    solver = parent_solver.translate(ctx)
                 except Exception:
-                    solver = z3.Solver()
+                    solver = z3.Solver(ctx=ctx)
                     parent_constraints = None
             else:
-                solver = z3.Solver()
+                solver = z3.Solver(ctx=ctx)
                 parent_constraints = None
 
             # Apply a strict timeout so a complex constraint set cannot hang indefinitely.

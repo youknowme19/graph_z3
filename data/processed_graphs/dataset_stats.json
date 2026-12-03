@@ -1,207 +1,207 @@
 {
-  "juliet_graphs": 2681,
+  "juliet_graphs": 3710,
   "juliet_vulnerable_binaries": 2450,
-  "juliet_patched_negative_binaries": 231,
+  "juliet_patched_negative_binaries": 1260,
   "real_world_system_binaries": 39,
-  "real_world_total_nodes": 32752,
-  "real_world_total_edges": 49881,
-  "combined_total_binaries": 2720,
-  "juliet_total_basic_blocks": 530859,
-  "juliet_total_cfg_edges": 699483,
-  "combined_total_basic_blocks": 563611,
-  "combined_total_cfg_edges": 749364,
-  "total_vulnerable_blocks": 3058,
+  "real_world_total_nodes": 45795,
+  "real_world_total_edges": 74106,
+  "combined_total_binaries": 3749,
+  "juliet_total_basic_blocks": 735500,
+  "juliet_total_cfg_edges": 955661,
+  "combined_total_basic_blocks": 781295,
+  "combined_total_cfg_edges": 1029767,
+  "total_vulnerable_blocks": 3099,
   "distinct_cwe_count": 21,
   "per_cwe": {
     "CWE121": {
-      "total_graphs": 221,
+      "total_graphs": 270,
       "vuln_graphs": 210,
-      "patched_graphs": 11,
-      "nodes": 40998,
-      "edges": 53469,
+      "patched_graphs": 60,
+      "nodes": 49816,
+      "edges": 64451,
       "vuln_blocks": 264
     },
     "CWE122": {
-      "total_graphs": 201,
+      "total_graphs": 250,
       "vuln_graphs": 190,
-      "patched_graphs": 11,
-      "nodes": 40265,
-      "edges": 53485,
-      "vuln_blocks": 251
+      "patched_graphs": 60,
+      "nodes": 50601,
+      "edges": 66594,
+      "vuln_blocks": 237
     },
     "CWE124": {
-      "total_graphs": 136,
+      "total_graphs": 185,
       "vuln_graphs": 125,
-      "patched_graphs": 11,
-      "nodes": 27717,
-      "edges": 37169,
+      "patched_graphs": 60,
+      "nodes": 37139,
+      "edges": 49084,
       "vuln_blocks": 147
     },
     "CWE126": {
-      "total_graphs": 126,
+      "total_graphs": 175,
       "vuln_graphs": 115,
-      "patched_graphs": 11,
-      "nodes": 25661,
-      "edges": 34443,
-      "vuln_blocks": 150
+      "patched_graphs": 60,
+      "nodes": 35607,
+      "edges": 47002,
+      "vuln_blocks": 147
     },
     "CWE127": {
-      "total_graphs": 126,
+      "total_graphs": 175,
       "vuln_graphs": 115,
-      "patched_graphs": 11,
-      "nodes": 24533,
-      "edges": 32436,
+      "patched_graphs": 60,
+      "nodes": 33976,
+      "edges": 44306,
       "vuln_blocks": 135
     },
     "CWE134": {
-      "total_graphs": 181,
+      "total_graphs": 230,
       "vuln_graphs": 170,
-      "patched_graphs": 11,
-      "nodes": 43768,
-      "edges": 60001,
-      "vuln_blocks": 209
+      "patched_graphs": 60,
+      "nodes": 55941,
+      "edges": 76373,
+      "vuln_blocks": 233
     },
     "CWE190": {
-      "total_graphs": 176,
+      "total_graphs": 225,
       "vuln_graphs": 165,
-      "patched_graphs": 11,
-      "nodes": 33730,
-      "edges": 43849,
+      "patched_graphs": 60,
+      "nodes": 43846,
+      "edges": 56780,
       "vuln_blocks": 178
     },
     "CWE191": {
-      "total_graphs": 151,
+      "total_graphs": 200,
       "vuln_graphs": 140,
-      "patched_graphs": 11,
-      "nodes": 29236,
-      "edges": 38168,
-      "vuln_blocks": 158
+      "patched_graphs": 60,
+      "nodes": 40319,
+      "edges": 52770,
+      "vuln_blocks": 147
     },
     "CWE194": {
-      "total_graphs": 106,
+      "total_graphs": 155,
       "vuln_graphs": 95,
-      "patched_graphs": 11,
-      "nodes": 20786,
-      "edges": 27406,
-      "vuln_blocks": 112
+      "patched_graphs": 60,
+      "nodes": 29666,
+      "edges": 38354,
+      "vuln_blocks": 117
     },
     "CWE195": {
-      "total_graphs": 106,
+      "total_graphs": 155,
       "vuln_graphs": 95,
-      "patched_graphs": 11,
-      "nodes": 20348,
-      "edges": 26666,
-      "vuln_blocks": 107
+      "patched_graphs": 60,
+      "nodes": 29418,
+      "edges": 37669,
+      "vuln_blocks": 116
     },
     "CWE197": {
-      "total_graphs": 96,
+      "total_graphs": 145,
       "vuln_graphs": 85,
-      "patched_graphs": 11,
-      "nodes": 16598,
-      "edges": 20924,
-      "vuln_blocks": 101
+      "patched_graphs": 60,
+      "nodes": 24858,
+      "edges": 30757,
+      "vuln_blocks": 100
     },
     "CWE369": {
-      "total_graphs": 126,
+      "total_graphs": 175,
       "vuln_graphs": 115,
-      "patched_graphs": 11,
-      "nodes": 25402,
-      "edges": 33435,
-      "vuln_blocks": 126
+      "patched_graphs": 60,
+      "nodes": 35917,
+      "edges": 46965,
+      "vuln_blocks": 132
     },
     "CWE415": {
-      "total_graphs": 106,
+      "total_graphs": 155,
       "vuln_graphs": 95,
-      "patched_graphs": 11,
-      "nodes": 19428,
-      "edges": 25192,
+      "patched_graphs": 60,
+      "nodes": 28423,
+      "edges": 36064,
       "vuln_blocks": 95
     },
     "CWE416": {
-      "total_graphs": 91,
+      "total_graphs": 140,
       "vuln_graphs": 80,
-      "patched_graphs": 11,
-      "nodes": 18027,
-      "edges": 23659,
+      "patched_graphs": 60,
+      "nodes": 27904,
+      "edges": 35714,
       "vuln_blocks": 80
     },
     "CWE476": {
-      "total_graphs": 106,
+      "total_graphs": 155,
       "vuln_graphs": 95,
-      "patched_graphs": 11,
-      "nodes": 18444,
-      "edges": 23366,
+      "patched_graphs": 60,
+      "nodes": 27307,
+      "edges": 34054,
       "vuln_blocks": 95
     },
     "CWE590": {
-      "total_graphs": 96,
+      "total_graphs": 145,
       "vuln_graphs": 85,
-      "patched_graphs": 11,
-      "nodes": 17295,
-      "edges": 22460,
-      "vuln_blocks": 94
+      "patched_graphs": 60,
+      "nodes": 26398,
+      "edges": 33498,
+      "vuln_blocks": 97
     },
     "CWE680": {
-      "total_graphs": 86,
+      "total_graphs": 135,
       "vuln_graphs": 75,
-      "patched_graphs": 11,
-      "nodes": 16438,
-      "edges": 21216,
-      "vuln_blocks": 125
+      "patched_graphs": 60,
+      "nodes": 25327,
+      "edges": 31966,
+      "vuln_blocks": 129
     },
     "CWE690": {
-      "total_graphs": 106,
+      "total_graphs": 155,
       "vuln_graphs": 95,
-      "patched_graphs": 11,
-      "nodes": 18015,
-      "edges": 23052,
-      "vuln_blocks": 105
+      "patched_graphs": 60,
+      "nodes": 26856,
+      "edges": 33662,
+      "vuln_blocks": 106
     },
     "CWE761": {
-      "total_graphs": 91,
+      "total_graphs": 140,
       "vuln_graphs": 80,
-      "patched_graphs": 11,
-      "nodes": 20441,
-      "edges": 27462,
-      "vuln_blocks": 212
+      "patched_graphs": 60,
+      "nodes": 31344,
+      "edges": 41525,
+      "vuln_blocks": 220
     },
     "CWE78": {
-      "total_graphs": 156,
+      "total_graphs": 205,
       "vuln_graphs": 145,
-      "patched_graphs": 11,
-      "nodes": 31727,
-      "edges": 40813,
-      "vuln_blocks": 189
+      "patched_graphs": 60,
+      "nodes": 41664,
+      "edges": 52681,
+      "vuln_blocks": 202
     },
     "CWE789": {
-      "total_graphs": 91,
+      "total_graphs": 140,
       "vuln_graphs": 80,
-      "patched_graphs": 11,
-      "nodes": 22002,
-      "edges": 30812,
-      "vuln_blocks": 125
+      "patched_graphs": 60,
+      "nodes": 33173,
+      "edges": 45392,
+      "vuln_blocks": 122
     }
   },
   "per_opt": {
     "O0": {
-      "graphs": 1508,
-      "nodes": 316960,
-      "vuln_blocks": 1741
+      "graphs": 2064,
+      "nodes": 430722,
+      "vuln_blocks": 1764
     },
     "O1": {
-      "graphs": 525,
-      "nodes": 96929,
-      "vuln_blocks": 578
+      "graphs": 744,
+      "nodes": 138446,
+      "vuln_blocks": 577
     },
     "O2": {
-      "graphs": 376,
-      "nodes": 67324,
-      "vuln_blocks": 439
+      "graphs": 537,
+      "nodes": 99323,
+      "vuln_blocks": 462
     },
     "Os": {
-      "graphs": 272,
-      "nodes": 49646,
-      "vuln_blocks": 300
+      "graphs": 365,
+      "nodes": 67009,
+      "vuln_blocks": 296
     }
   },
   "real_world_details": [
@@ -392,9 +392,9 @@
     {
       "status": "OK",
       "name": "m4",
-      "size_kb": 68.1,
-      "nodes": 48,
-      "edges": 47,
+      "size_kb": 51.2,
+      "nodes": 81,
+      "edges": 127,
       "cfg_time_s": 0.15
     },
     {
@@ -416,25 +416,25 @@
     {
       "status": "OK",
       "name": "strings",
-      "size_kb": 68.1,
-      "nodes": 48,
-      "edges": 47,
+      "size_kb": 173.9,
+      "nodes": 4105,
+      "edges": 7509,
       "cfg_time_s": 0.15
     },
     {
       "status": "OK",
       "name": "nm",
-      "size_kb": 68.1,
-      "nodes": 48,
-      "edges": 47,
+      "size_kb": 175.0,
+      "nodes": 4946,
+      "edges": 9223,
       "cfg_time_s": 0.15
     },
     {
       "status": "OK",
       "name": "size",
-      "size_kb": 68.1,
-      "nodes": 48,
-      "edges": 47,
+      "size_kb": 173.3,
+      "nodes": 4103,
+      "edges": 7554,
       "cfg_time_s": 0.15
     },
     {
@@ -518,5 +518,5 @@
       "cfg_time_s": 0.15
     }
   ],
-  "build_time_seconds": 97.3
+  "build_time_seconds": 144.88
 }

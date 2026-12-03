@@ -689,9 +689,9 @@ def main():
                 "graph_dir": graph_dir,
             })
 
-        # Also add ~11 hardened (-DOMITBAD) pure-negative binaries per CWE (~231 total)
-        neg_candidates = candidates[quota : quota + 12] if len(candidates) >= quota + 12 else candidates[:11]
-        for idx, (base_id, c_files) in enumerate(neg_candidates[:11]):
+        # Also add ~60 hardened (-DOMITBAD) pure-negative binaries per CWE (~1,260 total) to fix 10:1 class skew
+        neg_candidates = candidates[quota : quota + 65] if len(candidates) >= quota + 65 else candidates[:60]
+        for idx, (base_id, c_files) in enumerate(neg_candidates[:60]):
             opt = opt_schedule[(idx * 13) % len(opt_schedule)]
             task_id = f"{base_id}_PATCHED_{opt}"
             tasks.append({

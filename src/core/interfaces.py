@@ -1140,12 +1140,14 @@ class AnalysisBackendProvider:
         scheduler_mode: Optional[str] = None,
         depth_penalty_lambda: float = 0.02,
         timeout_seconds: Optional[float] = None,
+        allow_isolated_func_fallback: bool = False,
         **kwargs,
     ):
         self.binary_path = binary_path
         self.max_steps = max_steps
         self.symbolic_size = symbolic_input_size
         self._target_func_addr = target_func_addr
+        self.allow_isolated_func_fallback = bool(allow_isolated_func_fallback)
         self.original_filename = original_filename or binary_path.split('/')[-1]
         self.gnn_vulnerable_functions = gnn_vulnerable_functions or {}
         self.gnn_node_scores: Dict[int, float] = {
@@ -1332,10 +1334,16 @@ class AnalysisBackendProvider:
             reachable_risk[u] = best
         return reachable_risk
 
-    def _score_state_priority(self, state: Any, depth: int, reachable_risk_map: Dict[int, float]) -> float:
+    def _score_state_priority(
+        self,
+        state: Any,
+        depth: int,
+        reachable_risk_map: Dict[int, float],
+        visit_counts: Optional[Dict[int, int]] = None,
+    ) -> float:
         """
-        Compute risk-prioritized state heuristic:
-            H(s) = max_{v in Reachable(s)} P_GNN(v) - lambda * Depth(s)
+        Compute curiosity-aware risk-prioritized state heuristic:
+            H(s) = max_{v in Reachable(s)} P_GNN(v) / (1 + 0.5 * visits(addr)) - lambda * Depth(s)
         """
         addr = int(state.addr)
         if addr in reachable_risk_map:
@@ -1358,7 +1366,9 @@ class AnalysisBackendProvider:
                         risk = r_ret
         except Exception:
             pass
-        return float(risk) - (self.depth_penalty_lambda * float(depth))
+        visits = visit_counts.get(addr, 0) if visit_counts else 0
+        eff_risk = float(risk) / (1.0 + 0.5 * float(visits))
+        return eff_risk - (self.depth_penalty_lambda * float(depth))
 
     def get_execution_trace(self) -> List[ExecutionState]:
         if self._trace_cache is not None:
@@ -1379,33 +1389,45 @@ class AnalysisBackendProvider:
         unsat_stash = []
         errored_stash = []
 
-        node_to_scc = {}
-        intra_loop_headers = set()
-        try:
-            nx_cfg = GraphBuilder(self.loader).build_networkx_cfg()
-            functions = self.loader.get_functions()
-            intra_cfg = nx.DiGraph()
-            for u, v in nx_cfg.edges():
-                if self.engine.project.is_hooked(u) or self.engine.project.is_hooked(v):
-                    continue
-                fn_u = functions.floor_func(u) if functions else None
-                fn_v = functions.floor_func(v) if functions else None
-                if fn_u is not None and fn_v is not None and fn_u.addr == fn_v.addr and not fn_u.is_plt and not fn_u.is_simprocedure:
-                    intra_cfg.add_edge(u, v)
-            for scc in nx.strongly_connected_components(intra_cfg):
-                if len(scc) > 1:
-                    for n in scc:
-                        node_to_scc[n] = scc
-                    for n in scc:
-                        if any(pred not in scc for pred in intra_cfg.predecessors(n)):
-                            intra_loop_headers.add(n)
-                            break
-        except Exception:
-            nx_cfg = nx.DiGraph()
+        node_to_scc = getattr(self.loader, "_cached_node_to_scc", None)
+        intra_loop_headers = getattr(self.loader, "_cached_intra_loop_headers", None)
+        nx_cfg = getattr(self.loader, "_cached_nx_cfg", None)
+        if nx_cfg is None or node_to_scc is None or intra_loop_headers is None:
+            node_to_scc = {}
+            intra_loop_headers = set()
+            try:
+                nx_cfg = GraphBuilder(self.loader).build_networkx_cfg()
+                functions = self.loader.get_functions()
+                intra_cfg = nx.DiGraph()
+                for u, v in nx_cfg.edges():
+                    if self.engine.project.is_hooked(u) or self.engine.project.is_hooked(v):
+                        continue
+                    fn_u = functions.floor_func(u) if functions else None
+                    fn_v = functions.floor_func(v) if functions else None
+                    if fn_u is not None and fn_v is not None and fn_u.addr == fn_v.addr and not fn_u.is_plt and not fn_u.is_simprocedure:
+                        intra_cfg.add_edge(u, v)
+                for scc in nx.strongly_connected_components(intra_cfg):
+                    if len(scc) > 1:
+                        for n in scc:
+                            node_to_scc[n] = scc
+                        for n in scc:
+                            if any(pred not in scc for pred in intra_cfg.predecessors(n)):
+                                intra_loop_headers.add(n)
+                                break
+            except Exception:
+                nx_cfg = nx.DiGraph()
+            self.loader._cached_nx_cfg = nx_cfg
+            self.loader._cached_node_to_scc = node_to_scc
+            self.loader._cached_intra_loop_headers = intra_loop_headers
 
-        reachable_risk_map: Dict[int, float] = (
-            self._compute_reachable_risk_map(nx_cfg) if self.scheduler_mode == "maxheap" else {}
-        )
+        if self.scheduler_mode == "maxheap":
+            cached_rm = getattr(self.loader, "_cached_reachable_risk_map", None)
+            if cached_rm is None:
+                cached_rm = self._compute_reachable_risk_map(nx_cfg)
+                self.loader._cached_reachable_risk_map = cached_rm
+            reachable_risk_map: Dict[int, float] = cached_rm
+        else:
+            reachable_risk_map = {}
 
         dfs_stack: List[Tuple[Any, Optional[ExecutionState], int, Tuple[int, ...]]] = []
         max_heap: List[Tuple[float, int, int, Any, Optional[ExecutionState], int, Tuple[int, ...]]] = []
@@ -1413,6 +1435,7 @@ class AnalysisBackendProvider:
         max_frontier_size = 0
         timed_out_flag = False
         popped_priorities: List[Dict[str, Any]] = []
+        visit_counts: Dict[int, int] = {}
 
         def _frontier_len() -> int:
             return len(max_heap) if self.scheduler_mode == "maxheap" else len(dfs_stack)
@@ -1420,7 +1443,7 @@ class AnalysisBackendProvider:
         def _push_frontier(st_obj: Any, par_state: Optional[ExecutionState], d: int, hist: Tuple[int, ...]) -> None:
             nonlocal heap_counter, max_frontier_size
             if self.scheduler_mode == "maxheap":
-                prio = self._score_state_priority(st_obj, d, reachable_risk_map)
+                prio = self._score_state_priority(st_obj, d, reachable_risk_map, visit_counts)
                 heap_counter += 1
                 heapq.heappush(max_heap, (-prio, int(st_obj.addr), heap_counter, st_obj, par_state, d, hist))
             else:
@@ -1432,10 +1455,12 @@ class AnalysisBackendProvider:
         def _pop_frontier() -> Tuple[Any, Optional[ExecutionState], int, Tuple[int, ...]]:
             if self.scheduler_mode == "maxheap":
                 neg_prio, _, _, st_obj, par_state, d, hist = heapq.heappop(max_heap)
+                s_addr = int(st_obj.addr)
+                visit_counts[s_addr] = visit_counts.get(s_addr, 0) + 1
                 prio_val = float(-neg_prio)
                 eff_risk = prio_val + (self.depth_penalty_lambda * float(d))
                 popped_priorities.append({
-                    "address": hex(int(st_obj.addr)),
+                    "address": hex(s_addr),
                     "depth": int(d),
                     "priority": round(prio_val, 6),
                     "reachable_risk": round(eff_risk, 6),
@@ -2471,7 +2496,11 @@ class AnalysisBackendProvider:
                     partial_report["smt_constraints"] = matching_finding.get("constraints", [])
 
             try:
-                fix_advice = self._fix_advisor.suggest(partial_report)
+                _allow_llm = not (
+                    self.timeout_seconds is not None
+                    and (time.perf_counter() - t_scan_start) > max(1.0, self.timeout_seconds - 2.0)
+                )
+                fix_advice = self._fix_advisor.suggest(partial_report, allow_llm=_allow_llm)
                 src = fix_advice.get("source", "rule-based")
                 self._emit("INFO", f"  Fix advice generated ({src}): {fix_advice.get('cwe', '?')}")
             except Exception as e:
@@ -2506,8 +2535,8 @@ class AnalysisBackendProvider:
 
             reports.append(partial_report)
 
-        # If entry-point scan found 0 vulnerabilities, explore candidate user functions in .text
-        if len(reports) == 0 and getattr(self, '_target_func_addr', None) is None:
+        # Opt-in isolated function fallback (avoid false positives on entry-unreachable internal helpers by default)
+        if self.allow_isolated_func_fallback and len(reports) == 0 and getattr(self, '_target_func_addr', None) is None:
             user_funcs = [
                 f for f in self.loader.get_functions().values()
                 if not f.is_plt and not f.is_simprocedure and f.size > 20 and not f.name.startswith('_start')
@@ -2517,7 +2546,14 @@ class AnalysisBackendProvider:
                     flagged = [f for f in user_funcs if self.gnn_vulnerable_functions.get(f.addr, False)]
                     if flagged:
                         user_funcs = flagged
-                user_funcs.sort(key=lambda f: (-self._get_base_node_risk(f.addr), int(f.addr)))
+                def _func_max_risk(fn_obj) -> float:
+                    best = self._get_base_node_risk(fn_obj.addr)
+                    for b_addr in getattr(fn_obj, "block_addrs", ()):
+                        r = self.gnn_node_scores.get(int(b_addr), 0.0)
+                        if r > best:
+                            best = r
+                    return best
+                user_funcs.sort(key=lambda f: (-_func_max_risk(f), int(f.addr)))
             else:
                 user_funcs.sort(key=lambda f: int(f.addr))
 
@@ -2539,7 +2575,7 @@ class AnalysisBackendProvider:
                     sub_provider = AnalysisBackendProvider(
                         self.binary_path,
                         target_func_addr=ufunc.addr,
-                        max_steps=min(remaining_steps, 150),
+                        max_steps=min(remaining_steps, 40),
                         symbolic_input_size=self.symbolic_size,
                         gnn_vulnerable_functions=self.gnn_vulnerable_functions,
                         gnn_node_scores=self.gnn_node_scores,
@@ -2569,6 +2605,7 @@ class AnalysisBackendProvider:
                     if sub_tel.get("timed_out"):
                         self.scheduler_telemetry["timed_out"] = True
                     for sr in sub_reports:
+                        sr["isolated_function_fallback"] = True
                         if not any(r["address"] == sr["address"] and r["vuln_type"] == sr["vuln_type"] for r in reports):
                             reports.append(sr)
                 except (KeyboardInterrupt, SystemExit, SymbolicTimeout):

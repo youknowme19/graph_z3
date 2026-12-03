@@ -85,6 +85,13 @@ export interface Vulnerability {
   exploit_vars?: ExploitVar[];
   crash_integers?: number[];
   crash_length?: number;
+  exploit_verified?: boolean;
+  crash_verification?: {
+    classification?: string;
+    terminating_signal?: string | null;
+    replay_mode?: string;
+    injected_command_executed?: boolean;
+  };
 }
 
 export interface SMTDiagnostics {

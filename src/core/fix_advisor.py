@@ -343,17 +343,42 @@ def _get_disasm_near(project, addr: int) -> str:
 # LLM integration (Gemini)
 # ---------------------------------------------------------------------------
 
+def _load_dotenv_if_needed() -> None:
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return
+    env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+    if not os.path.isfile(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except Exception:
+        pass
+
+
 def _call_llm(prompt: str) -> Optional[Dict]:
-    # 1. Try Gemini API directly
+    if os.environ.get("NSF_OFFLINE_FIX", "").strip() == "1":
+        return None
+    _load_dotenv_if_needed()
+    # 1. Try Gemini API directly via modern google-genai SDK
     gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if gemini_key:
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=gemini_key)
-            model = genai.GenerativeModel("gemini-2.5-flash")
-            response = model.generate_content(
-                prompt,
-                generation_config={"response_mime_type": "application/json"}
+            from google import genai
+            from google.genai import types
+            client = genai.Client(api_key=gemini_key)
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                ),
             )
             if response and response.text:
                 text = response.text.strip()
@@ -412,7 +437,10 @@ class FixAdvisor:
         self._llm_ok: Optional[bool] = None
 
     def _has_llm(self) -> bool:
+        if os.environ.get("NSF_OFFLINE_FIX", "").strip() == "1":
+            return False
         if self._llm_ok is None:
+            _load_dotenv_if_needed()
             self._llm_ok = bool(
                 os.environ.get("GEMINI_API_KEY") or
                 os.environ.get("GOOGLE_API_KEY") or
@@ -420,7 +448,7 @@ class FixAdvisor:
             )
         return self._llm_ok
 
-    def suggest(self, vuln: Dict[str, Any]) -> Dict[str, Any]:
+    def suggest(self, vuln: Dict[str, Any], allow_llm: bool = True) -> Dict[str, Any]:
         """
         Returns fix advice dict:
           summary, cwe, unsafe_pattern, safe_alternative, steps,
@@ -451,7 +479,7 @@ class FixAdvisor:
 
         result: Optional[Dict] = None
 
-        if self._has_llm():
+        if allow_llm and self._has_llm():
             prompt = _PROMPT.format(
                 vuln_type=vtype,
                 vuln_severity=vuln.get("vuln_severity", ""),

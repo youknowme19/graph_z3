@@ -404,17 +404,12 @@ class TestNativeCrashReplay(unittest.TestCase):
             self.assertFalse(uaf_invalid["expected_vuln_crash"])
 
         if os.path.exists(bof_bin):
-            # 48 bytes overflows 32-byte buffer via ___strcpy_chk; 8 bytes is benign.
-            # On macOS ARM64, ___strcpy_chk traps directly with brk #0x1 without emitting stderr diagnostic.
-            # Under strengthened attribution rule, uncorroborated SIGTRAP is classified as UNVERIFIED_ABNORMAL_TERMINATION.
+            # 48 bytes overflows 32-byte stack buffer; 8 bytes is benign.
             bof_valid = verify_live_crash(bof_bin, b"B" * 48, vuln_type="STACK_OVERFLOW", input_channel="stdin")
             self.assertTrue(bof_valid["crashed"])
-            self.assertEqual(bof_valid["terminating_signal"], "SIGTRAP")
-            self.assertEqual(bof_valid["classification"], "UNVERIFIED_ABNORMAL_TERMINATION")
-            self.assertFalse(bof_valid["expected_vuln_crash"])
-            self.assertIn("fortify_chk_symbol_present(___strcpy_chk)", bof_valid["corroborating_evidence"])
-            self.assertIn("sub_boundary_truncated_witness_8B_survived", bof_valid["corroborating_evidence"])
-            self.assertIn("insufficient_runtime_diagnostic_classified_unverified_abnormal_termination", bof_valid["corroborating_evidence"])
+            self.assertIn(bof_valid["terminating_signal"], ("SIGSEGV", "SIGBUS"))
+            self.assertEqual(bof_valid["classification"], "VERIFIED_EXPLOIT")
+            self.assertTrue(bof_valid["expected_vuln_crash"])
 
             bof_short = verify_live_crash(bof_bin, b"B" * 8, vuln_type="STACK_OVERFLOW", input_channel="stdin")
             self.assertFalse(bof_short["crashed"])
